@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram Mini App</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 { color: #333; margin-bottom: 20px; text-align: center; }
+        .user-info {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .message-form { margin-bottom: 30px; }
+        textarea {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            resize: vertical;
+            min-height: 100px;
+            font-size: 16px;
+            margin-bottom: 15px;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 10px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+            transition: transform 0.2s;
+            margin: 5px 0;
+        }
+        button:hover { transform: translateY(-2px); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .stats {
+            background: #e8f4fd;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+        .loader { display: none; text-align: center; margin: 20px 0; }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+            display: none;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+            display: none;
+        }
+        .debug {
+            background: #f0f0f0;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📱 Telegram Mini App</h1>
+
+        <div class="user-info">
+            <p><strong>ID пользователя:</strong> <span id="userId">Загрузка...</span></p>
+            <p><strong>Имя пользователя:</strong> <span id="username">Загрузка...</span></p>
+            <p><strong>Статус:</strong> <span id="status" style="color: orange;">Инициализация...</span></p>
+        </div>
+
+        <div class="message-form">
+            <h3>Отправить сообщение:</h3>
+            <textarea id="messageInput" placeholder="Введите ваше сообщение..."></textarea>
+            <button onclick="sendMessage()" id="sendButton">📤 Отправить сообщение</button>
+        </div>
+
+        <div class="loader" id="loader">
+            <p>Отправка...</p>
+        </div>
+
+        <div class="success" id="successMessage">
+            Сообщение успешно отправлено!
+        </div>
+
+        <div class="error" id="errorMessage">
+            Произошла ошибка
+        </div>
+
+        <div class="stats">
+            <h3>📊 Ваша статистика:</h3>
+            <p>Отправлено сообщений: <span id="messageCount">0</span></p>
+            <button onclick="loadStats()" id="statsButton">🔄 Обновить статистику</button>
+        </div>
+
+        <div class="debug">
+            <p><strong>Отладка:</strong> <span id="debugInfo">Инициализация приложения...</span></p>
+        </div>
+    </div>
+
+    <script>
+        // Инициализация Telegram Web App
+        let tg = window.Telegram.WebApp;
+        let userId, username;
+
+        function initTelegram() {
+            if (!tg || !tg.initDataUnsafe) {
+                // Режим тестирования вне Telegram
+                document.getElementById('status').textContent = '⚠️ Тестовый режим (не в Telegram)';
+                document.getElementById('status').style.color = 'orange';
+                userId = Math.floor(Math.random() * 1000000);
+                username = 'test_user_' + userId;
+
+                document.getElementById('userId').textContent = userId;
+                document.getElementById('username').textContent = username;
+                document.getElementById('debugInfo').textContent = 'Тестовый режим - не в Telegram';
+
+                // Создаем кнопку для проверки в Telegram
+                const container = document.querySelector('.container');
+                const telegramBtn = document.createElement('button');
+                telegramBtn.innerHTML = '🔗 Открыть в Telegram';
+                telegramBtn.onclick = function() {
+                    window.open('https://t.me/sasha29_test_bot', '_blank');
+                };
+                container.appendChild(telegramBtn);
+
+                updateDebug('Приложение работает в тестовом режиме');
+            } else {
+                // Настоящий Telegram Web App
+                tg.expand(); // Раскрыть на весь экран
+                tg.ready();  // Готовность
+
+                userId = tg.initDataUnsafe.user?.id;
+                username = tg.initDataUnsafe.user?.username || 'Аноним';
+                const firstName = tg.initDataUnsafe.user?.first_name || '';
+                const lastName = tg.initDataUnsafe.user?.last_name || '';
+
+                // Формируем полное имя
+                let fullName = [firstName, lastName].filter(Boolean).join(' ');
+                if (!fullName) fullName = 'Пользователь';
+
+                document.getElementById('userId').textContent = userId || 'Неизвестно';
+                document.getElementById('username').textContent = username || fullName || 'Аноним';
+                document.getElementById('status').textContent = '✅ В Telegram Web App';
+                document.getElementById('status').style.color = 'green';
+
+                updateDebug(`Telegram Web App инициализирован. User ID: ${userId}`);
+            }
+
+            // Загружаем статистику
+            loadStats();
+        }
+
+        async function sendMessage() {
+            const message = document.getElementById('messageInput').value.trim();
+
+            if (!message) {
+                showError('Введите сообщение');
+                return;
+            }
+
+            showLoader();
+            hideMessages();
+            disableButtons(true);
+
+            try {
+                const response = await fetch('/api/send_message', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        user_id: userId,
+                        username: username,
+                        message: message
+                    })
+                });
+
+                const data = await response.json();
+                updateDebug(`Ответ API: ${JSON.stringify(data)}`);
+
+                if (response.ok) {
+                    showSuccess('✅ Сообщение сохранено!');
+                    document.getElementById('messageInput').value = '';
+                    if (data.message_count !== undefined) {
+                        document.getElementById('messageCount').textContent = data.message_count;
+                    }
+                } else {
+                    showError('❌ Ошибка: ' + (data.detail || 'Неизвестная ошибка'));
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                updateDebug(`❌ Ошибка сети: ${error.message}`);
+                showError('❌ Ошибка сети. Проверьте соединение.');
+            } finally {
+                hideLoader();
+                disableButtons(false);
+            }
+        }
+
+        async function loadStats() {
+            if (!userId) return;
+
+            disableButtons(true);
+            updateDebug('Загрузка статистики...');
+
+            try {
+                const response = await fetch(`/api/stats/${userId}`);
+                const data = await response.json();
+
+                if (data.message_count !== undefined) {
+                    document.getElementById('messageCount').textContent = data.message_count;
+                    updateDebug(`Статистика загружена: ${data.message_count} сообщений`);
+                } else {
+                    updateDebug('Пользователь не найден, статистика: 0');
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки статистики:', error);
+                updateDebug(`Ошибка статистики: ${error.message}`);
+            } finally {
+                disableButtons(false);
+            }
+        }
+
+        // Вспомогательные функции
+        function showLoader() {
+            document.getElementById('loader').style.display = 'block';
+        }
+
+        function hideLoader() {
+            document.getElementById('loader').style.display = 'none';
+        }
+
+        function showSuccess(message) {
+            const el = document.getElementById('successMessage');
+            el.innerHTML = message;
+            el.style.display = 'block';
+            setTimeout(() => el.style.display = 'none', 3000);
+        }
+
+        function showError(message) {
+            const el = document.getElementById('errorMessage');
+            el.innerHTML = message;
+            el.style.display = 'block';
+            setTimeout(() => el.style.display = 'none', 5000);
+        }
+
+        function hideMessages() {
+            document.getElementById('successMessage').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+
+        function disableButtons(disabled) {
+            document.getElementById('sendButton').disabled = disabled;
+            document.getElementById('statsButton').disabled = disabled;
+        }
+
+        function updateDebug(message) {
+            document.getElementById('debugInfo').textContent = message;
+        }
+
+        // Инициализация при загрузке страницы
+        window.onload = initTelegram;
+    </script>
+</body>
+</html>
